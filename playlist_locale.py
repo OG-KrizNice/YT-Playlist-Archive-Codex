@@ -8,6 +8,9 @@ LANGUAGES = {
 }
 
 LABELS = {
+    "Design-Beispieldatei speichern …": ["Save sample theme …","Enregistrer un exemple de thème …","Guardar tema de ejemplo …","Salva tema di esempio …","Guardar tema de exemplo …"],
+    "Scannen?": ["Scan?","Analyser ?","¿Escanear?","Scansionare?","Verificar?"],
+    "Playlist jetzt direkt scannen?": ["Scan this playlist now?","Analyser cette playlist maintenant ?","¿Escanear esta lista ahora?","Scansionare subito la playlist?","Verificar esta lista agora?"],
     "Datei": ["File","Fichier","Archivo","File","Ficheiro"],
     "Design": ["Theme","Thème","Tema","Tema","Tema"],
     "Sprache": ["Language","Langue","Idioma","Lingua","Idioma"],
