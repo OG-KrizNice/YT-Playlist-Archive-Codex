@@ -63,13 +63,3 @@ jobs:
             gh release create $tag $asset.FullName --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
- ) {
-            throw 'Unexpected release artifact name.'
-          }
-          $tag = "v$($Matches[1])"
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            gh release create $tag $asset.FullName --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes
-          } else {
-            gh release create $tag $asset.FullName --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --generate-notes
-          }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
