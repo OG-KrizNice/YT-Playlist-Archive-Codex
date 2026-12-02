@@ -38,7 +38,7 @@ EXPORT_DIR = ARCHIVE_DIR / "Exporte"
 DATA_FILE = ARCHIVE_DIR / "playlist_archiv_portable.json"
 PORTABLE_FILE = APP_DIR / DATA_FILE.name
 LEGACY_FILE = APP_DIR / "playlist_archiv.json"
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 REPOSITORY = "OG-KrizNice/YT-Playlist-Archive-Codex"
 THEMES = {
     "dark": {
@@ -464,7 +464,7 @@ class App:
     def style_menu(self, menu):
         colors = self.theme_colors
         menu.configure(background=colors["surface"], foreground=colors["text"],
-                       activebackground=colors["primary"], activeforeground="#ffffff",
+                       activebackground="#e5eef7", activeforeground="#000000",
                        selectcolor=colors["text"])
 
     def apply_theme(self):
@@ -486,6 +486,10 @@ class App:
         style.configure("Treeview", background=colors["background"], rowheight=26,
                         fieldbackground=colors["background"], foreground=colors["text"])
         style.configure("Treeview.Heading", background=colors["raised"], foreground=colors["text"])
+        style.configure("TMenubutton", background=colors["raised"])
+        for control in ("TMenubutton", "Treeview.Heading"):
+            style.map(control, background=[("active", "#e5eef7"), ("pressed", "#e5eef7")],
+                      foreground=[("active", "#000000"), ("pressed", "#000000")])
         style.map("Treeview", background=[("selected", colors["primary"])],
                   foreground=[("selected", "#ffffff")])
         style.configure("TEntry", fieldbackground=colors["raised"], insertcolor=colors["text"])
