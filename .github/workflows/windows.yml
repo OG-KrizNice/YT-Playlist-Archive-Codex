@@ -53,7 +53,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $asset = Get-ChildItem -Filter '*.exe' | Select-Object -First 1
-          if ($asset.Name -notmatch '^YT-Playlist-Archive-(\d+\.\d+\.\d+)\.exe
+          if ($asset.Name -notmatch '^YT-Playlist-Archive-(\d+\.\d+\.\d+)\.exe\z') {
             throw 'Unexpected release artifact name.'
           }
           $tag = "v$($Matches[1])"
