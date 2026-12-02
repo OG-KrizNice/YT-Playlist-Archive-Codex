@@ -1,6 +1,11 @@
 name: Windows portable EXE
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish the built EXE as a GitHub release
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -33,7 +38,7 @@ jobs:
           path: dist/*.exe
           if-no-files-found: error
   release:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
     needs: build
     runs-on: windows-latest
     permissions:
@@ -46,4 +51,16 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME (Get-ChildItem *.exe).FullName --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes
+        run: |
+          $asset = Get-ChildItem -Filter '*.exe' | Select-Object -First 1
+          if ($asset.Name -notmatch '^YT-Playlist-Archive-(\d+\.\d+\.\d+)\.exe
+) {
+            throw 'Unexpected release artifact name.'
+          }
+          $tag = "v$($Matches[1])"
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            gh release create $tag $asset.FullName --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes
+          } else {
+            gh release create $tag $asset.FullName --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
