@@ -38,7 +38,7 @@ EXPORT_DIR = ARCHIVE_DIR / "Exporte"
 DATA_FILE = ARCHIVE_DIR / "playlist_archiv_portable.json"
 PORTABLE_FILE = APP_DIR / DATA_FILE.name
 LEGACY_FILE = APP_DIR / "playlist_archiv.json"
-VERSION = "1.1.2"
+VERSION = "1.1.3"
 REPOSITORY = "OG-KrizNice/YT-Playlist-Archive-Codex"
 THEMES = {
     "dark": {
@@ -315,6 +315,9 @@ class AddDialog(tk.Toplevel):
 class App:
     def __init__(self, root):
         self.root = root
+        icon = Path(__file__).with_name("playlist_archiv.ico")
+        if sys.platform == "win32" and icon.is_file():
+            self.root.iconbitmap(default=str(icon))
         self.root.title("YouTube Playlist Archiv")
         self.root.geometry("1150x640")
         dark_title_bar(self.root)

@@ -10,6 +10,7 @@ on:
     branches: [main]
     paths:
       - 'playlist_archiv.py'
+      - 'playlist_archiv.ico'
       - 'playlist_locale.py'
       - '.github/workflows/windows.yml'
     tags: ['v*']
@@ -31,7 +32,7 @@ jobs:
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
             throw "Release tag must match the application version."
           }
-          python -m PyInstaller --noconfirm --onefile --windowed --collect-all yt_dlp --collect-all yt_dlp_ejs --name "YT-Playlist-Archive-$version" playlist_archiv.py
+          python -m PyInstaller --noconfirm --onefile --windowed --icon playlist_archiv.ico --add-data "playlist_archiv.ico:." --collect-all yt_dlp --collect-all yt_dlp_ejs --name "YT-Playlist-Archive-$version" playlist_archiv.py
       - uses: actions/upload-artifact@v4
         with:
           name: YT-Playlist-Archive-Windows
