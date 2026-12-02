@@ -23,9 +23,22 @@ except ImportError:
     yt_dlp = None
 
 APP_DIR = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
-DATA_FILE = APP_DIR / "playlist_archiv_portable.json"
+def documents_directory():
+    if sys.platform == "win32":
+        from ctypes import create_unicode_buffer, windll
+
+        path = create_unicode_buffer(260)
+        if windll.shell32.SHGetFolderPathW(None, 5, None, 0, path) == 0:
+            return Path(path.value)
+    return Path.home() / "Documents"
+
+
+ARCHIVE_DIR = documents_directory() / "YT-Playlist-Archiv"
+EXPORT_DIR = ARCHIVE_DIR / "Exporte"
+DATA_FILE = ARCHIVE_DIR / "playlist_archiv_portable.json"
+PORTABLE_FILE = APP_DIR / DATA_FILE.name
 LEGACY_FILE = APP_DIR / "playlist_archiv.json"
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 REPOSITORY = "OG-KrizNice/YT-Playlist-Archive-Codex"
 THEMES = {
     "dark": {
@@ -91,8 +104,9 @@ THEMES = {
 # ----------------------------------------------------------------- Daten ---
 
 def load_data():
-    source = DATA_FILE if DATA_FILE.exists() else LEGACY_FILE
-    if source.exists():
+    source = next((path for path in (DATA_FILE, PORTABLE_FILE, LEGACY_FILE)
+                   if path.is_file()), None)
+    if source is not None:
         try:
             with open(source, "r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -100,9 +114,14 @@ def load_data():
             if not isinstance(data.get("settings"), dict):
                 data["settings"] = {}
             data["settings"].setdefault("auto_scan", True)
+            if source != DATA_FILE:
+                try:
+                    save_data(data)
+                except OSError as ex:
+                    messagebox.showwarning("Archiv konnte nicht übernommen werden", str(ex))
             return data
-        except Exception as ex:
-            if source == LEGACY_FILE:
+        except (OSError, ValueError, TypeError, AttributeError) as ex:
+            if source != DATA_FILE:
                 messagebox.showwarning("Archiv konnte nicht übernommen werden", str(ex))
                 return {"playlists": [], "settings": {"auto_scan": True}}
             backup = DATA_FILE.with_suffix(".defekt.json")
@@ -118,7 +137,16 @@ def load_data():
     return {"playlists": [], "settings": {"auto_scan": True}}
 
 
+def export_directory():
+    try:
+        EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+        return EXPORT_DIR
+    except OSError:
+        return documents_directory()
+
+
 def save_data(data):
+    DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
     tmp = DATA_FILE.with_suffix(".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
@@ -470,6 +498,7 @@ class App:
 
     def save_theme_template(self):
         path = filedialog.asksaveasfilename(
+            initialdir=export_directory(),
             parent=self.root, defaultextension=".json", initialfile="playlist-design.json",
             filetypes=[("Design (JSON)", "*.json")],
         )
@@ -765,6 +794,7 @@ class App:
     # ---- Export
     def write_txt(self, default_name, links):
         path = filedialog.asksaveasfilename(
+            initialdir=export_directory(),
             defaultextension=".txt", initialfile=default_name,
             filetypes=[(self.text("Textdatei"), "*.txt")])
         if not path:
@@ -837,6 +867,7 @@ class App:
             messagebox.showinfo(self.text("Hinweis"), "Es sind noch keine Playlisten vorhanden.")
             return
         path = filedialog.asksaveasfilename(
+            initialdir=export_directory(),
             defaultextension=".json",
             initialfile=f"playlist_archiv_{datetime.now():%Y-%m-%d}.json",
             filetypes=[("Archiv (JSON)", "*.json")])
@@ -848,6 +879,7 @@ class App:
         if not pl:
             return
         path = filedialog.asksaveasfilename(
+            initialdir=export_directory(),
             defaultextension=".json",
             initialfile=f"{safe_filename(pl['name'])}_{datetime.now():%Y-%m-%d}.json",
             filetypes=[("Archiv (JSON)", "*.json")])
@@ -859,7 +891,8 @@ class App:
         if not scanned:
             messagebox.showinfo(self.text("Hinweis"), "Es gibt noch keine gescannte Playlist.")
             return
-        folder = filedialog.askdirectory(title="Ordner für die TXT-Dateien wählen")
+        folder = filedialog.askdirectory(initialdir=export_directory(),
+                                         title="Ordner für die TXT-Dateien wählen")
         if not folder:
             return
         stamp = datetime.now().strftime("%Y-%m-%d")
@@ -888,7 +921,7 @@ class App:
             messagebox.showinfo(self.text("Hinweis"), "Bitte warten, bis der laufende Scan fertig ist.")
             return
         path = filedialog.askopenfilename(
-            title="Archiv-Datei wählen",
+            initialdir=export_directory(), title="Archiv-Datei wählen",
             filetypes=[("Archiv (JSON)", "*.json"), ("Alle Dateien", "*.*")])
         if not path:
             return
