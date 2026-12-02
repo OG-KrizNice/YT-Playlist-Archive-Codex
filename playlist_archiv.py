@@ -7,6 +7,7 @@ import queue
 import re
 import shutil
 import sys
+from urllib.parse import parse_qs, urlsplit
 import threading
 import webbrowser
 from urllib.request import Request, urlopen
@@ -24,7 +25,7 @@ except ImportError:
 APP_DIR = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 DATA_FILE = APP_DIR / "playlist_archiv_portable.json"
 LEGACY_FILE = APP_DIR / "playlist_archiv.json"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 REPOSITORY = "OG-KrizNice/YT-Playlist-Archive-Codex"
 THEMES = {
     "dark": {
@@ -125,8 +126,31 @@ def save_data(data):
 
 
 def playlist_id_from_url(url):
-    m = re.search(r"[?&]list=([A-Za-z0-9_-]+)", url.strip())
-    return m.group(1) if m else None
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return None
+    if parts.scheme not in ("https", "http") or parts.hostname not in (
+        "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"
+    ):
+        return None
+    values = parse_qs(parts.query).get("list", [])
+    return values[0] if values and ID_RE.fullmatch(values[0]) else None
+
+
+def dark_title_bar(window):
+    if sys.platform == "win32":
+        from ctypes import byref, c_int, sizeof, windll, wintypes
+
+        window.update_idletasks()
+        widget = wintypes.HWND(window.winfo_id())
+        hwnd = windll.user32.GetAncestor(widget, 2) or widget
+        enabled = c_int(1)
+        if windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, byref(enabled), sizeof(enabled)):
+            windll.dwmapi.DwmSetWindowAttribute(hwnd, 19, byref(enabled), sizeof(enabled))
+        for attribute, rgb in ((35, 0x202020), (36, 0xf5f5f5)):
+            color = wintypes.DWORD(rgb)
+            windll.dwmapi.DwmSetWindowAttribute(hwnd, attribute, byref(color), sizeof(color))
 
 
 def video_url(video_id):
@@ -218,8 +242,9 @@ def last_scan_time(pl):
 # ------------------------------------------------------------- Dialoge ---
 
 class AddDialog(tk.Toplevel):
-    def __init__(self, parent, text):
+    def __init__(self, parent, text, initial_url=""):
         super().__init__(parent)
+        self.withdraw()
         self.title(text("Playlist hinzufügen"))
         self.transient(parent)
         self.resizable(False, False)
@@ -229,6 +254,7 @@ class AddDialog(tk.Toplevel):
         frm.grid(sticky="nsew")
         ttk.Label(frm, text=text("Playlist-Link:")).grid(row=0, column=0, sticky="w")
         self.url = ttk.Entry(frm, width=60)
+        self.url.insert(0, initial_url)
         self.url.grid(row=1, column=0, pady=(0, 8))
         ttk.Label(frm, text=text("Name (optional, sonst Titel von YouTube):")).grid(row=2, column=0, sticky="w")
         self.name = ttk.Entry(frm, width=60)
@@ -241,7 +267,13 @@ class AddDialog(tk.Toplevel):
 
         self.bind("<Return>", lambda e: self.ok())
         self.bind("<Escape>", lambda e: self.destroy())
-        self.url.focus_set()
+        self.update_idletasks()
+        x = max(0, (self.winfo_screenwidth() - self.winfo_reqwidth()) // 2)
+        y = max(0, (self.winfo_screenheight() - self.winfo_reqheight()) // 2)
+        self.geometry(f"+{x}+{y}")
+        dark_title_bar(self)
+        self.deiconify()
+        (self.name if initial_url else self.url).focus_set()
         self.grab_set()
         self.wait_window(self)
 
@@ -257,9 +289,12 @@ class App:
         self.root = root
         self.root.title("YouTube Playlist Archiv")
         self.root.geometry("1150x640")
+        dark_title_bar(self.root)
         self.data = load_data()
         self.q = queue.Queue()
         self.busy = False
+        self.adding_playlist = False
+        self.clipboard_url = ""
         self.item_info = {}  # Track-Zeile -> ("link", url)
 
         self.errors = []
@@ -272,6 +307,7 @@ class App:
                 and yt_dlp is not None):
             self.status.set(self.text("Automatischer Scan startet …"))
             self.root.after(600, self.scan_all)
+        self.root.after(800, self.watch_clipboard)
 
     # ---- UI aufbauen
     def text(self, label):
@@ -279,8 +315,10 @@ class App:
 
     def build_ui(self):
         self.auto_var = tk.BooleanVar(value=bool(self.data["settings"].get("auto_scan", True)))
-        menubar = tk.Menu(self.root)
-        fm = tk.Menu(menubar, tearoff=0)
+        self.menus = []
+        menu_bar = ttk.Frame(self.root, padding=(8, 4))
+        menu_bar.pack(fill="x")
+        fm = self.add_menu(menu_bar, self.text("Datei"))
         fm.add_command(label="Archiv exportieren (alle Playlisten, JSON) …", command=self.export_archive)
         fm.add_command(label="Ausgewählte Playlist exportieren (JSON) …", command=self.export_selected_archive)
         fm.add_command(label="Alle Playlisten als TXT in einen Ordner …", command=self.export_all_txt)
@@ -291,8 +329,7 @@ class App:
                            command=self.toggle_auto)
         fm.add_separator()
         fm.add_command(label=self.text("Beenden"), command=self.root.destroy)
-        menubar.add_cascade(label=self.text("Datei"), menu=fm)
-        themes = tk.Menu(menubar, tearoff=0)
+        themes = self.add_menu(menu_bar, self.text("Design"))
         self.theme_var = tk.StringVar(value=self.data["settings"].get("theme", "dark"))
         for key, name in (("dark", "Dunkel"), ("light", "Hell"), ("contrast", "Kontrast"),
                           ("gta", "GTA"), ("minecraft", "Minecraft"), ("diablo", "Diablo")):
@@ -300,15 +337,15 @@ class App:
                                    command=self.select_theme)
         themes.add_separator()
         themes.add_command(label=self.text("Design-JSON laden …"), command=self.load_theme)
-        menubar.add_cascade(label=self.text("Design"), menu=themes)
-        language_menu = tk.Menu(menubar, tearoff=0)
+        themes.add_command(label=self.text("Design-Beispieldatei speichern …"),
+                           command=self.save_theme_template)
+        language_menu = self.add_menu(menu_bar, self.text("Sprache"))
         self.language_var = tk.StringVar(value=self.data["settings"].get("language", "de"))
         for code, name in LANGUAGES.items():
             language_menu.add_radiobutton(label=name, value=code, variable=self.language_var,
                                           command=self.select_language)
-        menubar.add_cascade(label=self.text("Sprache"), menu=language_menu)
-        menubar.add_command(label=self.text("Nach Updates suchen"), command=self.check_update)
-        self.root.config(menu=menubar)
+        ttk.Button(menu_bar, text=self.text("Nach Updates suchen"),
+                   command=self.check_update).pack(side="right")
 
         bar = ttk.Frame(self.root, padding=(8, 8, 8, 4))
         bar.pack(fill="x")
@@ -387,11 +424,29 @@ class App:
         self.build_ui()
         self.refresh_playlists(select=selected)
 
+    def add_menu(self, parent, label):
+        button = ttk.Menubutton(parent, text=label)
+        menu = tk.Menu(button, tearoff=0)
+        button.configure(menu=menu)
+        button.pack(side="left", padx=(0, 4))
+        self.menus.append(menu)
+        self.style_menu(menu)
+        return menu
+
+    def style_menu(self, menu):
+        colors = self.theme_colors
+        menu.configure(background=colors["surface"], foreground=colors["text"],
+                       activebackground=colors["primary"], activeforeground="#ffffff",
+                       selectcolor=colors["text"])
+
     def apply_theme(self):
         settings = self.data["settings"]
         theme = settings.get("theme", "dark")
         overrides = settings.get("custom_theme", {}) if theme == "custom" else THEMES.get(theme, {})
         colors = {**THEMES["dark"], **valid_colors(overrides)}
+        self.theme_colors = colors
+        for menu in getattr(self, "menus", []):
+            self.style_menu(menu)
         style = ttk.Style(self.root)
         style.theme_use("clam")
         self.root.configure(background=colors["background"])
@@ -412,6 +467,17 @@ class App:
         self.data["settings"]["theme"] = self.theme_var.get()
         self.apply_theme()
         self.persist()
+
+    def save_theme_template(self):
+        path = filedialog.asksaveasfilename(
+            parent=self.root, defaultextension=".json", initialfile="playlist-design.json",
+            filetypes=[("Design (JSON)", "*.json")],
+        )
+        if path:
+            try:
+                Path(path).write_text(json.dumps(THEMES["dark"], indent=2) + "\n", encoding="utf-8")
+            except OSError as ex:
+                messagebox.showerror(self.text("Export fehlgeschlagen"), str(ex), parent=self.root)
 
     def load_theme(self):
         path = filedialog.askopenfilename(filetypes=[("Design (JSON)", "*.json")])
@@ -525,8 +591,38 @@ class App:
             webbrowser.open(self.item_info[sel[0]][1])
 
     # ---- Playlisten verwalten
-    def add_playlist(self):
-        dlg = AddDialog(self.root, self.text)
+    def read_clipboard_url(self):
+        try:
+            url = self.root.clipboard_get().strip()
+        except tk.TclError:
+            return ""
+        return url if playlist_id_from_url(url) else ""
+
+    def watch_clipboard(self):
+        if (not self.busy and not self.adding_playlist
+                and self.root.focus_displayof() is not None and not self.root.grab_current()):
+            url = self.read_clipboard_url()
+            if url != self.clipboard_url:
+                self.clipboard_url = url
+                pid = playlist_id_from_url(url)
+                if pid and not self.get_pl(pid):
+                    self.add_playlist(url)
+        self.root.after(800, self.watch_clipboard)
+
+    def add_playlist(self, initial_url=None):
+        if self.busy or self.adding_playlist:
+            return
+        if initial_url is None:
+            initial_url = self.read_clipboard_url()
+        self.clipboard_url = initial_url
+        self.adding_playlist = True
+        try:
+            self.prompt_for_playlist(initial_url)
+        finally:
+            self.adding_playlist = False
+
+    def prompt_for_playlist(self, initial_url):
+        dlg = AddDialog(self.root, self.text, initial_url)
         if not dlg.result:
             return
         url, name = dlg.result
@@ -549,7 +645,7 @@ class App:
         })
         self.persist()
         self.refresh_playlists(select=pid)
-        if messagebox.askyesno("Scannen?", "Playlist jetzt direkt scannen?"):
+        if messagebox.askyesno(self.text("Scannen?"), self.text("Playlist jetzt direkt scannen?"), parent=self.root):
             self.start_scan([pid])
 
     def rename_playlist(self):
