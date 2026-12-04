@@ -2,6 +2,8 @@
 
 [Deutsch](#deutsch) · [English](#english)
 
+![Playlist archive workflow — add a playlist, scan for new tracks, and export a TXT file](playlist-intro.gif)
+
 ## Deutsch
 
 **Deine Lieblingsplaylists im Blick. Neue Tracks direkt als TXT.**
