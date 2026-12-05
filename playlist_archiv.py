@@ -39,27 +39,30 @@ EXPORT_DIR = ARCHIVE_DIR / "Exporte"
 DATA_FILE = ARCHIVE_DIR / "playlist_archiv_portable.json"
 PORTABLE_FILE = APP_DIR / DATA_FILE.name
 LEGACY_FILE = APP_DIR / "playlist_archiv.json"
-VERSION = "1.1.6"
+VERSION = "1.1.7"
 REPOSITORY = "OG-KrizNice/YT-Playlist-Archive-Codex"
 THEMES = {
     "dark": {
-        "background": "#10151e",
-        "surface": "#18212e",
-        "raised": "#243143",
-        "line": "#526179",
-        "primary": "#2563eb",
-        "text": "#f1f5f9",
-        "muted": "#bac7d8",
-        "focus": "#fbbf24",
-        "error": "#fda4af"
+            "background": "#10151e",
+            "surface": "#18212e",
+            "raised": "#243143",
+            "line": "#526179",
+            "primary": "#2563eb",
+            "text": "#f1f5f9",
+            "muted": "#bac7d8",
+            "focus": "#fbbf24",
+            "error": "#fda4af"
     },
     "light": {
-        "background": "#e8eff5",
-        "surface": "#f9fbfd",
-        "text": "#17283a",
-        "muted": "#40586e",
-        "line": "#aab9c5",
-        "raised": "#e5eef7"
+            "background": "#e8eff5",
+            "surface": "#f9fbfd",
+            "raised": "#e5eef7",
+            "line": "#aab9c5",
+            "primary": "#2563eb",
+            "text": "#17283a",
+            "muted": "#40586e",
+            "focus": "#1d4ed8",
+            "error": "#a61b35"
     },
     "contrast": {
         "background": "#090717",
@@ -98,6 +101,42 @@ THEMES = {
         "raised": "#3a2520",
         "primary": "#9c3228",
         "focus": "#f4bd6f"
+    }
+}
+BUILTIN_GRADIENTS = {
+    "dark": {
+        "angle": 115,
+        "stops": [
+            {
+                "at": 0,
+                "color": "#18212e"
+            },
+            {
+                "at": 50,
+                "color": "#1a2d50"
+            },
+            {
+                "at": 100,
+                "color": "#243143"
+            }
+        ]
+    },
+    "light": {
+        "angle": 115,
+        "stops": [
+            {
+                "at": 0,
+                "color": "#f8fbff"
+            },
+            {
+                "at": 55,
+                "color": "#dceaff"
+            },
+            {
+                "at": 100,
+                "color": "#d7f0eb"
+            }
+        ]
     }
 }
 
@@ -563,7 +602,8 @@ class App:
 
     def update_theme_header(self):
         selected = self.data["settings"].get("theme")
-        gradients = self.imported_theme.get("gradients", {}) if selected == "custom" and self.imported_theme else {}
+        gradients = (self.imported_theme.get("gradients", {}) if selected == "custom" and self.imported_theme
+                     else BUILTIN_GRADIENTS if selected in ("dark", "light", "system") else {})
         self.header_gradient = gradients.get(self.resolved_theme_mode)
         if self.header_gradient:
             if not self.theme_header.winfo_manager():
