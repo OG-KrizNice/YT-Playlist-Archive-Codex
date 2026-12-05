@@ -65,3 +65,11 @@ On first launch, the app can import an existing archive file from the same folde
 ### Make it yours
 
 Under **Theme**, choose Dark, Light, Contrast, GTA, Minecraft, or Diablo. Use **Save sample theme …** to save a JSON template, edit it, and load it as your own theme. The interface is available in German, English, French, Spanish, Italian, and Portuguese.
+
+## Version 1.1.6
+
+- Zwolf Oberflachensprachen: Deutsch (Standard), Englisch, Mandarin (vereinfacht), Hindi, Spanisch, Arabisch, Franzosisch, Bengalisch, Portugiesisch, Indonesisch, Russisch und Italienisch.
+- Gemeinsame Theme-JSONs: Import, Verwaltung und Entfernen, System-, Hell- und Dunkelmodus sowie Kopfzeilenverlaufe.
+- Optionaler Update-Check beim Start. Der Download wird bestatigt; die portable EXE wird nicht ungefragt ersetzt. Archiv und Einstellungen bleiben im bisherigen Dokumente-Ordner.
+
+English: Version 1.1.6 adds twelve UI languages, shared theme management, and optional startup update checks. Downloads require confirmation; replace only the executable after closing the old version.
