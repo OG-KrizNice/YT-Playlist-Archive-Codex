@@ -39,7 +39,7 @@ EXPORT_DIR = ARCHIVE_DIR / "Exporte"
 DATA_FILE = ARCHIVE_DIR / "playlist_archiv_portable.json"
 PORTABLE_FILE = APP_DIR / DATA_FILE.name
 LEGACY_FILE = APP_DIR / "playlist_archiv.json"
-VERSION = "1.1.7"
+VERSION = "1.1.8"
 REPOSITORY = "OG-KrizNice/YT-Playlist-Archive-Codex"
 THEMES = {
     "dark": {
@@ -324,7 +324,7 @@ def last_scan_time(pl):
 # ------------------------------------------------------------- Dialoge ---
 
 class AddDialog(tk.Toplevel):
-    def __init__(self, parent, text, colors, dark, initial_url=""):
+    def __init__(self, parent, text, colors, dark, initial_url="", *, foreground=False):
         super().__init__(parent)
         self.withdraw()
         self.title(text("Playlist hinzufügen"))
@@ -355,7 +355,14 @@ class AddDialog(tk.Toplevel):
         self.geometry(f"+{x}+{y}")
         set_title_bar(self, colors, dark)
         self.deiconify()
-        (self.name if initial_url else self.url).focus_set()
+        field = self.name if initial_url else self.url
+        if foreground:
+            self.attributes("-topmost", True)
+            self.lift()
+            field.focus_force()
+            parent.after(350, lambda: self.winfo_exists() and self.attributes("-topmost", False))
+        else:
+            field.focus_set()
         self.grab_set()
         self.wait_window(self)
 
@@ -382,7 +389,8 @@ class App:
         self.q = queue.Queue()
         self.busy = False
         self.adding_playlist = False
-        self.clipboard_url = ""
+        self.clipboard_url = self.read_clipboard_url()
+        self.clipboard_playlists = {}
         self.item_info = {}  # Track-Zeile -> ("link", url)
 
         self.errors = []
@@ -423,6 +431,17 @@ class App:
         self.update_check_var = tk.BooleanVar(value=self.data["settings"].get("auto_update_check", False))
         fm.add_checkbutton(label=self.text("Archiv beim Start auf Updates prüfen"), variable=self.update_check_var,
                            command=self.toggle_update_check)
+        clipboard_menu = tk.Menu(fm, tearoff=0)
+        self.menus.append(clipboard_menu)
+        self.style_menu(clipboard_menu)
+        self.clipboard_mode = tk.StringVar(value=self.data["settings"].get("clipboard_mode", "ask"))
+        for mode, label in (("ask", "Hinzufügen-Dialog öffnen"),
+                            ("auto", "Automatisch hinzufügen und scannen"),
+                            ("off", "Aus")):
+            clipboard_menu.add_radiobutton(label=self.text(label), value=mode,
+                                           variable=self.clipboard_mode,
+                                           command=self.set_clipboard_mode)
+        fm.add_cascade(label=self.text("Kopierte Playlist-Links"), menu=clipboard_menu)
         fm.add_command(label=self.text("Beenden"), command=self.root.destroy)
         themes = self.add_menu(menu_bar, self.text("Design"))
         self.theme_var = tk.StringVar(value=self.data["settings"].get("theme", "dark"))
@@ -842,33 +861,57 @@ class App:
             return ""
         return url if playlist_id_from_url(url) else ""
 
+    def set_clipboard_mode(self):
+        mode = self.clipboard_mode.get()
+        self.data["settings"]["clipboard_mode"] = mode
+        if mode == "off":
+            self.clipboard_playlists.clear()
+        self.persist()
+
     def watch_clipboard(self):
+        self.root.after(800, self.watch_clipboard)
         if self.selected_theme_mode() == "system" and self.resolved_theme_mode != system_theme():
             self.apply_theme()
-        if (not self.busy and not self.adding_playlist
-                and self.root.focus_displayof() is not None and not self.root.grab_current()):
-            url = self.read_clipboard_url()
-            if url != self.clipboard_url:
-                self.clipboard_url = url
-                pid = playlist_id_from_url(url)
-                if pid and not self.get_pl(pid):
-                    self.add_playlist(url)
-        self.root.after(800, self.watch_clipboard)
 
-    def add_playlist(self, initial_url=None):
+        mode = self.data["settings"].get("clipboard_mode", "ask")
+        if mode == "off":
+            return
+        url = self.read_clipboard_url()
+        if url != self.clipboard_url:
+            self.clipboard_url = url
+            pid = playlist_id_from_url(url)
+            if pid and not self.get_pl(pid):
+                self.clipboard_playlists[pid] = url
+
+        if self.busy or self.adding_playlist or self.root.grab_current():
+            return
+        if self.clipboard_playlists:
+            pid = next(iter(self.clipboard_playlists))
+            url = self.clipboard_playlists.pop(pid)
+            if self.get_pl(pid):
+                return
+            if mode == "auto":
+                self.save_playlist(pid, "")
+                self.start_scan([pid])
+            else:
+                self.root.deiconify()
+                self.root.lift()
+                self.add_playlist(url, foreground=True)
+
+    def add_playlist(self, initial_url=None, *, foreground=False):
         if self.busy or self.adding_playlist:
             return
         if initial_url is None:
             initial_url = self.read_clipboard_url()
-        self.clipboard_url = initial_url
+            self.clipboard_url = initial_url
         self.adding_playlist = True
         try:
-            self.prompt_for_playlist(initial_url)
+            self.prompt_for_playlist(initial_url, foreground=foreground)
         finally:
             self.adding_playlist = False
 
-    def prompt_for_playlist(self, initial_url):
-        dlg = AddDialog(self.root, self.text, self.theme_colors, self.theme_is_dark, initial_url)
+    def prompt_for_playlist(self, initial_url, *, foreground=False):
+        dlg = AddDialog(self.root, self.text, self.theme_colors, self.theme_is_dark, initial_url, foreground=foreground)
         if not dlg.result:
             return
         url, name = dlg.result
@@ -880,6 +923,11 @@ class App:
             messagebox.showinfo(self.text("Schon vorhanden"), self.text("Diese Playlist ist bereits im Archiv."))
             self.tv.selection_set(pid)
             return
+        self.save_playlist(pid, name)
+        if messagebox.askyesno(self.text("Scannen?"), self.text("Playlist jetzt direkt scannen?"), parent=self.root):
+            self.start_scan([pid])
+
+    def save_playlist(self, pid, name):
         self.data["playlists"].append({
             "id": pid,
             "name": name or "Neue Playlist",
@@ -891,8 +939,6 @@ class App:
         })
         self.persist()
         self.refresh_playlists(select=pid)
-        if messagebox.askyesno(self.text("Scannen?"), self.text("Playlist jetzt direkt scannen?"), parent=self.root):
-            self.start_scan([pid])
 
     def rename_playlist(self):
         pl = self.need_selection()
