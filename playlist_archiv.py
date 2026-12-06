@@ -39,7 +39,7 @@ EXPORT_DIR = ARCHIVE_DIR / "Exporte"
 DATA_FILE = ARCHIVE_DIR / "playlist_archiv_portable.json"
 PORTABLE_FILE = APP_DIR / DATA_FILE.name
 LEGACY_FILE = APP_DIR / "playlist_archiv.json"
-VERSION = "1.1.8"
+VERSION = "1.1.9"
 REPOSITORY = "OG-KrizNice/YT-Playlist-Archive-Codex"
 THEMES = {
     "dark": {
@@ -64,45 +64,11 @@ THEMES = {
             "focus": "#1d4ed8",
             "error": "#a61b35"
     },
-    "contrast": {
-        "background": "#090717",
-        "surface": "#16122a",
-        "text": "#fff9eb",
-        "muted": "#e3d8fb",
-        "line": "#8873b3",
-        "raised": "#271f40"
-    },
-    "gta": {
-        "background": "#160f27",
-        "surface": "#271937",
-        "text": "#fff0fb",
-        "muted": "#e8bddc",
-        "line": "#845486",
-        "raised": "#3a2450",
-        "primary": "#bf347e",
-        "focus": "#7ff5dc"
-    },
-    "minecraft": {
-        "background": "#181e15",
-        "surface": "#263822",
-        "text": "#f3f5de",
-        "muted": "#c3d5a5",
-        "line": "#69825a",
-        "raised": "#3c4930",
-        "primary": "#4b732d",
-        "focus": "#f4e090"
-    },
-    "diablo": {
-        "background": "#170f0e",
-        "surface": "#2a1b18",
-        "text": "#f6e8cd",
-        "muted": "#d3b89f",
-        "line": "#795044",
-        "raised": "#3a2520",
-        "primary": "#9c3228",
-        "focus": "#f4bd6f"
-    }
 }
+CATALOG = {theme["id"]: theme for theme in json.loads(
+    Path(__file__).with_name("Canva-Themes-Katalog.json").read_text(encoding="utf-8-sig")
+)["themes"]}
+
 BUILTIN_GRADIENTS = {
     "dark": {
         "angle": 115,
@@ -382,6 +348,9 @@ class App:
         self.root.title("YouTube Playlist Archiv")
         self.root.geometry("1150x640")
         self.data = load_data()
+        settings = self.data["settings"]
+        if settings.get("theme") in ("contrast", "gta", "minecraft", "diablo"):
+            settings["theme"] = "system"
         if self.data["settings"].get("auto_update_check", False):
             self.root.after(1500, lambda: self.check_update(automatic=True))
         self.custom_themes, self.custom_index = load_theme_library(self.data["settings"])
@@ -414,7 +383,7 @@ class App:
         self.menus = []
         self.theme_header = tk.Canvas(self.root, height=28, highlightthickness=0, borderwidth=0)
         self.theme_header.bind("<Configure>", self.draw_theme_header)
-        menu_bar = ttk.Frame(self.root, padding=(8, 4))
+        menu_bar = ttk.Frame(self.root, padding=(8, 4), style="Navigation.TFrame")
         menu_bar.pack(fill="x")
         self.theme_header_before = menu_bar
         self.update_theme_header()
@@ -445,10 +414,18 @@ class App:
         fm.add_command(label=self.text("Beenden"), command=self.root.destroy)
         themes = self.add_menu(menu_bar, self.text("Design"))
         self.theme_var = tk.StringVar(value=self.data["settings"].get("theme", "dark"))
-        for key, name in (("system", "System"), ("dark", "Dunkel"), ("light", "Hell"), ("contrast", "Kontrast"),
-                          ("gta", "GTA"), ("minecraft", "Minecraft"), ("diablo", "Diablo")):
+        for key, name in (("system", "System"), ("dark", "Dunkel"), ("light", "Hell")):
             themes.add_radiobutton(label=self.text(name), value=key, variable=self.theme_var,
                                    command=self.select_theme)
+        palettes = self.add_submenu(themes, "Canva")
+        items = list(CATALOG.items())
+        for start in range(0, len(items), 15):
+            group = self.add_submenu(palettes, f"{start + 1}–{min(start + 15, len(items))}")
+            for theme_id, definition in items[start:start + 15]:
+                choices = self.add_submenu(group, definition["name"])
+                for mode, name in (("light", "Hell"), ("dark", "Dunkel")):
+                    choices.add_radiobutton(label=self.text(name), value=f"{theme_id}:{mode}",
+                                            variable=self.theme_var, command=self.select_theme)
         self.custom_theme_menu = themes
         themes.add_radiobutton(label=self.text("Eigenes Design"), value="custom", variable=self.theme_var,
                                command=self.select_theme)
@@ -537,7 +514,7 @@ class App:
             paned.add(right, weight=3)
 
         self.status = tk.StringVar(value=self.text("Bereit."))
-        ttk.Label(self.root, textvariable=self.status, relief="sunken", anchor="w",
+        ttk.Label(self.root, textvariable=self.status, style="Status.TLabel", relief="sunken", anchor="w",
                   padding=(6, 2)).pack(fill="x", side="bottom")
 
     def select_language(self):
@@ -567,6 +544,13 @@ class App:
                        activebackground="#e5eef7", activeforeground="#000000",
                        selectcolor=colors["text"])
 
+    def add_submenu(self, parent, label):
+        menu = tk.Menu(parent, tearoff=0)
+        self.menus.append(menu)
+        self.style_menu(menu)
+        parent.add_cascade(label=label, menu=menu)
+        return menu
+
     def has_custom_theme(self):
         return bool(self.custom_themes)
 
@@ -574,7 +558,8 @@ class App:
         selected = self.data["settings"].get("theme", "dark")
         if selected == "custom" and self.imported_theme:
             return self.imported_theme["mode"]
-        return selected
+        theme_id, _, mode = selected.partition(":")
+        return mode if theme_id in CATALOG and mode in ("light", "dark") else selected
 
     def apply_theme(self):
         settings = self.data["settings"]
@@ -583,12 +568,14 @@ class App:
         self.resolved_theme_mode = system_theme() if mode == "system" else mode
         if selected == "custom" and self.imported_theme:
             overrides = self.imported_theme["palettes"][self.resolved_theme_mode]
+        elif selected.partition(":")[0] in CATALOG and self.resolved_theme_mode in ("light", "dark"):
+            overrides = CATALOG[selected.partition(":")[0]]["palettes"][self.resolved_theme_mode]
         elif selected == "custom":
             overrides = settings.get("custom_theme", {})
         else:
             overrides = THEMES.get(self.resolved_theme_mode, {})
         colors = {**THEMES["dark"], **valid_colors(overrides)}
-        on_primary = overrides.get("onPrimary", "#ffffff") if self.imported_theme and selected == "custom" else "#ffffff"
+        on_primary = overrides.get("onPrimary", "#ffffff")
         self.theme_colors = colors
         self.theme_is_dark = self.resolved_theme_mode != "light"
         set_title_bar(self.root, colors, self.theme_is_dark)
@@ -615,6 +602,9 @@ class App:
         style.map("Treeview", background=[("selected", colors["primary"])],
                   foreground=[("selected", on_primary)])
         style.configure("TEntry", fieldbackground=colors["raised"], insertcolor=colors["text"])
+        style.configure("Navigation.TFrame", background=overrides.get("navigationBar", colors["surface"]))
+        style.configure("Status.TLabel", background=overrides.get("statusBar", colors["surface"]),
+                        foreground=overrides.get("onStatusBar", colors["text"]))
         style.configure("Hint.TLabel", foreground=colors["muted"])
         if hasattr(self, "theme_header"):
             self.update_theme_header()
